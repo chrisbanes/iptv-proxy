@@ -27,10 +27,12 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/gin-contrib/cors"
 	"github.com/jamesnetherton/m3u"
 	"github.com/chrisbanes/iptv-proxy/pkg/config"
+	xtreamapi "github.com/chrisbanes/iptv-proxy/pkg/xtream-proxy"
 	uuid "github.com/satori/go.uuid"
 
 	"github.com/gin-gonic/gin"
@@ -43,14 +45,15 @@ var endpointAntiColision = strings.Split(uuid.NewV4().String(), "-")[0]
 type Config struct {
 	*config.ProxyConfig
 
-	// M3U service part
 	playlist *m3u.Playlist
-	// this variable is set only for m3u proxy endpoints
-	track *m3u.Track
-	// path to the proxyfied m3u file
+	track    *m3u.Track
 	proxyfiedM3UPath string
 
 	endpointAntiColision string
+
+	xtreamClient     *xtreamapi.Client
+	xtreamClientMu    sync.Mutex
+	xtreamClientErr   error
 }
 
 // NewServer initialize a new server configuration
@@ -69,12 +72,27 @@ func NewServer(config *config.ProxyConfig) (*Config, error) {
         }
 
 	return &Config{
-		config,
-		&p,
-		nil,
-		defaultProxyfiedM3UPath,
-		endpointAntiColision,
+		ProxyConfig:           config,
+		playlist:              &p,
+		track:                 nil,
+		proxyfiedM3UPath:      defaultProxyfiedM3UPath,
+		endpointAntiColision: endpointAntiColision,
 	}, nil
+}
+
+func (c *Config) getXtreamClient() (*xtreamapi.Client, error) {
+	c.xtreamClientMu.Lock()
+	defer c.xtreamClientMu.Unlock()
+
+	if c.xtreamClient != nil {
+		return c.xtreamClient, nil
+	}
+
+	c.xtreamClient, c.xtreamClientErr = xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, "iptv-proxy")
+	if c.xtreamClientErr != nil {
+		c.xtreamClient = nil
+	}
+	return c.xtreamClient, c.xtreamClientErr
 }
 
 // Serve the iptv-proxy api
