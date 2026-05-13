@@ -31,11 +31,20 @@ import (
 	"sync"
 	"time"
 
+	xtreamcodes "github.com/chrisbanes/go.xtream-codes"
 	"github.com/gin-gonic/gin"
 	"github.com/jamesnetherton/m3u"
-	xtreamapi "github.com/chrisbanes/iptv-proxy/pkg/xtream-proxy"
 	uuid "github.com/satori/go.uuid"
 )
+
+func handleUpstreamError(ctx *gin.Context, err error) {
+	var sce *xtreamcodes.StatusCodeError
+	if errors.As(err, &sce) {
+		ctx.AbortWithError(sce.StatusCode, err) // nolint: errcheck
+		return
+	}
+	ctx.AbortWithError(http.StatusBadGateway, err) // nolint: errcheck
+}
 
 type cacheMeta struct {
 	string
@@ -73,7 +82,7 @@ func (c *Config) cacheXtreamM3u(playlist *m3u.Playlist, cacheName string) error 
 }
 
 func (c *Config) xtreamGenerateM3u(ctx *gin.Context, extension string) (*m3u.Playlist, error) {
-	client, err := xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, ctx.Request.UserAgent())
+	client, err := c.getXtreamClient()
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +214,7 @@ func (c *Config) xtreamApiGet(ctx *gin.Context) {
 		xtreamM3uCacheLock.RUnlock()
 		playlist, err := c.xtreamGenerateM3u(ctx, extension)
 		if err != nil {
-			ctx.AbortWithError(http.StatusInternalServerError, err) // nolint: errcheck
+			handleUpstreamError(ctx, err)
 			return
 		}
 		if err := c.cacheXtreamM3u(playlist, cacheName); err != nil {
@@ -252,38 +261,37 @@ func (c *Config) xtreamPlayerAPI(ctx *gin.Context, q url.Values) {
 		action = q["action"][0]
 	}
 
-	client, err := xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, ctx.Request.UserAgent())
+	client, err := c.getXtreamClient()
 	if err != nil {
-		ctx.AbortWithError(http.StatusInternalServerError, err) // nolint: errcheck
+		handleUpstreamError(ctx, err)
 		return
 	}
 
 	resp, httpcode, err := client.Action(c.ProxyConfig, action, q)
 	if err != nil {
-		ctx.AbortWithError(httpcode, err) // nolint: errcheck
+		if httpcode > 0 {
+			ctx.AbortWithError(httpcode, err) // nolint: errcheck
+		} else {
+			handleUpstreamError(ctx, err)
+		}
 		return
 	}
 
 	log.Printf("[iptv-proxy] %v | %s |Action\t%s\n", time.Now().Format("2006/01/02 - 15:04:05"), ctx.ClientIP(), action)
 
-	if err != nil {
-		ctx.AbortWithError(http.StatusInternalServerError, err) // nolint: errcheck
-		return
-	}
-
 	ctx.JSON(http.StatusOK, resp)
 }
 
 func (c *Config) xtreamXMLTV(ctx *gin.Context) {
-	client, err := xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, ctx.Request.UserAgent())
+	client, err := c.getXtreamClient()
 	if err != nil {
-		ctx.AbortWithError(http.StatusInternalServerError, err) // nolint: errcheck
+		handleUpstreamError(ctx, err)
 		return
 	}
 
 	resp, err := client.GetXMLTV()
 	if err != nil {
-		ctx.AbortWithError(http.StatusInternalServerError, err) // nolint: errcheck
+		handleUpstreamError(ctx, err)
 		return
 	}
 

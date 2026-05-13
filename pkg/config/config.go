@@ -47,6 +47,7 @@ type ProxyConfig struct {
 	XtreamUser           CredentialString
 	XtreamPassword       CredentialString
 	XtreamBaseURL        string
+	XtreamUserAgent      string
 	XtreamGenerateApiGet bool
 	M3UCacheExpiration   int
 	M3UFileName          string
