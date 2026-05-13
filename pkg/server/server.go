@@ -88,11 +88,16 @@ func (c *Config) getXtreamClient() (*xtreamapi.Client, error) {
 		return c.xtreamClient, nil
 	}
 
-	c.xtreamClient, c.xtreamClientErr = xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, "iptv-proxy")
-	if c.xtreamClientErr != nil {
+	cli, err := xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, "curl/8.7.1")
+	if err != nil {
 		c.xtreamClient = nil
+		c.xtreamClientErr = err
+		return nil, err
 	}
-	return c.xtreamClient, c.xtreamClientErr
+
+	c.xtreamClient = cli
+	c.xtreamClientErr = nil
+	return c.xtreamClient, nil
 }
 
 // Serve the iptv-proxy api

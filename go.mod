@@ -1,7 +1,7 @@
 module github.com/chrisbanes/iptv-proxy
 
 require (
-	github.com/chrisbanes/go.xtream-codes v0.0.2
+	github.com/chrisbanes/go.xtream-codes v0.0.3
 	github.com/gin-contrib/cors v0.0.0-20190226021855-50921afdc5c1
 	github.com/gin-gonic/gin v1.9.0
 	github.com/inconshreveable/mousetrap v1.0.0 // indirect
