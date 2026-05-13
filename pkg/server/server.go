@@ -52,7 +52,7 @@ type Config struct {
 	endpointAntiColision string
 
 	xtreamClient     *xtreamapi.Client
-	xtreamClientMu    sync.Mutex
+	xtreamClientMu    *sync.Mutex
 	xtreamClientErr   error
 }
 
@@ -77,6 +77,7 @@ func NewServer(config *config.ProxyConfig) (*Config, error) {
 		track:                 nil,
 		proxyfiedM3UPath:      defaultProxyfiedM3UPath,
 		endpointAntiColision: endpointAntiColision,
+		xtreamClientMu:        &sync.Mutex{},
 	}, nil
 }
 
