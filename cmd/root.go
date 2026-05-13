@@ -77,6 +77,7 @@ var rootCmd = &cobra.Command{
 			XtreamUser:           config.CredentialString(xtreamUser),
 			XtreamPassword:       config.CredentialString(xtreamPassword),
 			XtreamBaseURL:        xtreamBaseURL,
+			XtreamUserAgent:      viper.GetString("xtream-user-agent"),
 			M3UCacheExpiration:   viper.GetInt("m3u-cache-expiration"),
 			User:                 config.CredentialString(viper.GetString("user")),
 			Password:             config.CredentialString(viper.GetString("password")),
@@ -132,6 +133,7 @@ func init() {
 	rootCmd.Flags().String("xtream-user", "", "Xtream-code user login")
 	rootCmd.Flags().String("xtream-password", "", "Xtream-code password login")
 	rootCmd.Flags().String("xtream-base-url", "", "Xtream-code base url e.g(http://expample.tv:8080)")
+	rootCmd.Flags().String("xtream-user-agent", "curl/8.7.1", "User-Agent for upstream Xtream requests")
 	rootCmd.Flags().Int("m3u-cache-expiration", 1, "M3U cache expiration in hour")
 	rootCmd.Flags().BoolP("xtream-api-get", "", false, "Generate get.php from xtream API instead of get.php original endpoint")
 

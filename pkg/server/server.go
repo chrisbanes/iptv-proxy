@@ -88,7 +88,11 @@ func (c *Config) getXtreamClient() (*xtreamapi.Client, error) {
 		return c.xtreamClient, nil
 	}
 
-	cli, err := xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, "curl/8.7.1")
+	userAgent := c.XtreamUserAgent
+	if userAgent == "" {
+		userAgent = "curl/8.7.1"
+	}
+	cli, err := xtreamapi.New(c.XtreamUser.String(), c.XtreamPassword.String(), c.XtreamBaseURL, userAgent)
 	if err != nil {
 		c.xtreamClient = nil
 		c.xtreamClientErr = err
