@@ -34,7 +34,6 @@ import (
 	xtreamcodes "github.com/chrisbanes/go.xtream-codes"
 	"github.com/gin-gonic/gin"
 	"github.com/jamesnetherton/m3u"
-	xtreamapi "github.com/chrisbanes/iptv-proxy/pkg/xtream-proxy"
 	uuid "github.com/satori/go.uuid"
 )
 
