@@ -166,6 +166,31 @@ func (p *PreservedInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PreservedString unmarshals from a JSON string or number and marshals back in
+// the form it was read. Providers send stream ratings as 7.5, "7.5", "" or "n/A".
+type PreservedString struct {
+	Value  string
+	number bool
+}
+
+func (p PreservedString) MarshalJSON() ([]byte, error) {
+	if p.number {
+		return []byte(p.Value), nil
+	}
+	return json.Marshal(p.Value)
+}
+
+func (p *PreservedString) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		p.number = false
+		return json.Unmarshal(data, &p.Value)
+	}
+	var n json.Number
+	err := json.Unmarshal(data, &n)
+	p.Value, p.number = n.String(), n != ""
+	return err
+}
+
 // JSONStringSlice handles fields that can be a single string or a string array.
 type JSONStringSlice struct {
 	Slice        []string `json:"-"`

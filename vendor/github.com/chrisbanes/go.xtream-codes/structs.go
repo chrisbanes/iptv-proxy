@@ -45,22 +45,22 @@ type Category struct {
 
 // Stream is a streamble video source.
 type Stream struct {
-	Added              *Timestamp    `json:"added"`
-	CategoryID         *FlexInt      `json:"category_id"`
-	CategoryName       string        `json:"category_name,omitempty"`
-	ContainerExtension string        `json:"container_extension,omitempty"`
-	CustomSid          *string       `json:"custom_sid"`
-	DirectSource       string        `json:"direct_source"`
-	EPGChannelID       *string       `json:"epg_channel_id"`
-	Icon               string        `json:"stream_icon"`
-	ID                 FlexNum       `json:"stream_id"`
-	Name               string        `json:"name"`
-	Number             FlexNum       `json:"num"`
-	Rating             *string       `json:"rating,omitempty"`
-	Rating5based       *FlexFloat    `json:"rating_5based,omitempty"`
-	TVArchive          *FlexNum      `json:"tv_archive,omitempty"`
-	TVArchiveDuration  *PreservedInt `json:"tv_archive_duration,omitempty"`
-	Type               string        `json:"stream_type"`
+	Added              *Timestamp       `json:"added"`
+	CategoryID         *FlexInt         `json:"category_id"`
+	CategoryName       string           `json:"category_name,omitempty"`
+	ContainerExtension string           `json:"container_extension,omitempty"`
+	CustomSid          *string          `json:"custom_sid"`
+	DirectSource       string           `json:"direct_source"`
+	EPGChannelID       *string          `json:"epg_channel_id"`
+	Icon               string           `json:"stream_icon"`
+	ID                 FlexNum          `json:"stream_id"`
+	Name               string           `json:"name"`
+	Number             FlexNum          `json:"num"`
+	Rating             *PreservedString `json:"rating,omitempty"`
+	Rating5based       *FlexFloat       `json:"rating_5based,omitempty"`
+	TVArchive          *FlexNum         `json:"tv_archive,omitempty"`
+	TVArchiveDuration  *PreservedInt    `json:"tv_archive_duration,omitempty"`
+	Type               string           `json:"stream_type"`
 }
 
 // SeriesInfo contains information about a TV series.
