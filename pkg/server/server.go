@@ -29,10 +29,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gin-contrib/cors"
-	"github.com/jamesnetherton/m3u"
 	"github.com/chrisbanes/iptv-proxy/pkg/config"
 	xtreamapi "github.com/chrisbanes/iptv-proxy/pkg/xtream-proxy"
+	"github.com/gin-contrib/cors"
+	"github.com/jamesnetherton/m3u"
 	uuid "github.com/satori/go.uuid"
 
 	"github.com/gin-gonic/gin"
@@ -45,15 +45,15 @@ var endpointAntiColision = strings.Split(uuid.NewV4().String(), "-")[0]
 type Config struct {
 	*config.ProxyConfig
 
-	playlist *m3u.Playlist
-	track    *m3u.Track
+	playlist         *m3u.Playlist
+	track            *m3u.Track
 	proxyfiedM3UPath string
 
 	endpointAntiColision string
 
-	xtreamClient     *xtreamapi.Client
-	xtreamClientMu    *sync.Mutex
-	xtreamClientErr   error
+	xtreamClient    *xtreamapi.Client
+	xtreamClientMu  *sync.Mutex
+	xtreamClientErr error
 }
 
 // NewServer initialize a new server configuration
@@ -67,17 +67,17 @@ func NewServer(config *config.ProxyConfig) (*Config, error) {
 		}
 	}
 
-        if trimmedCustomId := strings.Trim(config.CustomId, "/"); trimmedCustomId != "" {
-                endpointAntiColision = trimmedCustomId
-        }
+	if trimmedCustomId := strings.Trim(config.CustomId, "/"); trimmedCustomId != "" {
+		endpointAntiColision = trimmedCustomId
+	}
 
 	return &Config{
-		ProxyConfig:           config,
-		playlist:              &p,
-		track:                 nil,
-		proxyfiedM3UPath:      defaultProxyfiedM3UPath,
+		ProxyConfig:          config,
+		playlist:             &p,
+		track:                nil,
+		proxyfiedM3UPath:     defaultProxyfiedM3UPath,
 		endpointAntiColision: endpointAntiColision,
-		xtreamClientMu:        &sync.Mutex{},
+		xtreamClientMu:       &sync.Mutex{},
 	}, nil
 }
 
@@ -128,9 +128,12 @@ func (c *Config) playlistInitialization() error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	if err := c.marshallInto(f, false); err != nil {
+		_ = f.Close()
+		return err
+	}
 
-	return c.marshallInto(f, false)
+	return f.Close()
 }
 
 // MarshallInto a *bufio.Writer a Playlist.
@@ -142,14 +145,14 @@ func (c *Config) marshallInto(into *os.File, xtream bool) error {
 	for i, track := range c.playlist.Tracks {
 		var buffer bytes.Buffer
 
-		buffer.WriteString("#EXTINF:")                       // nolint: errcheck
-		buffer.WriteString(fmt.Sprintf("%d ", track.Length)) // nolint: errcheck
+		buffer.WriteString("#EXTINF:")            // nolint: errcheck
+		fmt.Fprintf(&buffer, "%d ", track.Length) // nolint: errcheck
 		for i := range track.Tags {
 			if i == len(track.Tags)-1 {
-				buffer.WriteString(fmt.Sprintf("%s=%q", track.Tags[i].Name, track.Tags[i].Value)) // nolint: errcheck
+				fmt.Fprintf(&buffer, "%s=%q", track.Tags[i].Name, track.Tags[i].Value) // nolint: errcheck
 				continue
 			}
-			buffer.WriteString(fmt.Sprintf("%s=%q ", track.Tags[i].Name, track.Tags[i].Value)) // nolint: errcheck
+			fmt.Fprintf(&buffer, "%s=%q ", track.Tags[i].Name, track.Tags[i].Value) // nolint: errcheck
 		}
 
 		uri, err := c.replaceURL(track.URI, i-ret, xtream)
@@ -159,7 +162,7 @@ func (c *Config) marshallInto(into *os.File, xtream bool) error {
 			continue
 		}
 
-		into.WriteString(fmt.Sprintf("%s, %s\n%s\n", buffer.String(), track.Name, uri)) // nolint: errcheck
+		fmt.Fprintf(into, "%s, %s\n%s\n", buffer.String(), track.Name, uri) // nolint: errcheck
 
 		filteredTrack = append(filteredTrack, track)
 	}

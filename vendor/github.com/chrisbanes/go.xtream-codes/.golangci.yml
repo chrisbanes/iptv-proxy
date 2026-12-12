@@ -1,0 +1,19 @@
+linters:
+  enable:
+    - errcheck
+    - gosimple
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gofmt
+    - goimports
+    - misspell
+    - unconvert
+
+linters-settings:
+  goimports:
+    local-prefixes: github.com/chrisbanes/go.xtream-codes
+
+run:
+  timeout: 5m

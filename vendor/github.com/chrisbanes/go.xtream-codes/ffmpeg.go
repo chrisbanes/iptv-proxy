@@ -4,36 +4,8 @@
 
 package xtreamcodes
 
-import (
-	"encoding/json"
-	"strconv"
-)
-
-// abs is a quick integer function (math package doesn't use ints).
-func abs(num int) int {
-	if num >= 0 {
-		return num
-	}
-	return -num
-}
-
-// Tags represents either Format or FFMPEGStreamInfo tags embedded in the file.
+// Tags represents FFMPEGStreamInfo tags embedded in the file.
 type Tags map[string]interface{}
-
-// Format describes container format info.
-type Format struct {
-	BitRate     string `json:"bit_rate"`
-	Duration    string `json:"duration"`
-	Filename    string `json:"filename"`
-	LongName    string `json:"format_long_name"`
-	Name        string `json:"format_name"`
-	NumPrograms int    `json:"nb_programs"`
-	NumStreams  int    `json:"nb_streams"`
-	ProbeScore  int    `json:"probe_score"`
-	Size        string `json:"size"`
-	StartTime   string `json:"start_time"`
-	Tags        Tags   `json:"tags"`
-}
 
 // Disposition of FFMPEGStreamInfo
 type Disposition struct {
@@ -123,59 +95,4 @@ type FFMPEGStreamInfo struct {
 	Tags               Tags        `json:"tags"`
 	Disposition        Disposition `json:"disposition"`
 	SideDataList       []SideData  `json:"side_data_list"`
-}
-
-// IsRotated returns true if the stream is rotated.
-func (s FFMPEGStreamInfo) IsRotated() (bool, error) {
-	rot, err := s.Rotation()
-	return rot != 0, err
-}
-
-// Rotation gets the rotation value of video stream, either from stream side-data, or tags.
-// Returns 0 if it's not rotated, or if we can't figure it out.
-func (s FFMPEGStreamInfo) Rotation() (int, error) {
-	for _, sdata := range s.SideDataList {
-		return abs(sdata.Rotation), nil
-	}
-	rotationTag, ok := s.Tags["rotate"]
-	if ok {
-		rotation, ok := rotationTag.(string)
-		if ok {
-			val, valErr := strconv.Atoi(rotation)
-			if valErr != nil {
-				return 0, valErr
-			}
-			return val, nil
-		}
-	}
-	return 0, nil
-}
-
-// ProbeInfo is just a nice structure that represents the JSON data returned by ffprobe.
-// Mostly auto-generated with http://mholt.github.io/json-to-go
-type ProbeInfo struct {
-	Format  Format             `json:"format"`
-	Streams []FFMPEGStreamInfo `json:"streams"`
-}
-
-// NewInfo returns a new ProbeInfo structure from the input JSON
-func NewInfo(jsonData string) (*ProbeInfo, error) {
-	info := new(ProbeInfo)
-	err := json.Unmarshal([]byte(jsonData), info)
-	if err != nil {
-		return nil, err
-	}
-	return info, nil
-}
-
-// FilterStreams filters out streams of the given StreamType.
-// Returns a []FFMPEGStreamInfo slice, even if it's empty
-func (info ProbeInfo) FilterStreams(t StreamType) []FFMPEGStreamInfo {
-	streams := []FFMPEGStreamInfo{}
-	for _, stream := range info.Streams {
-		if stream.CodecType == t {
-			streams = append(streams, stream)
-		}
-	}
-	return streams
 }

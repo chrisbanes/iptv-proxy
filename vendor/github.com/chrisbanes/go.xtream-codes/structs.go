@@ -1,19 +1,16 @@
 package xtreamcodes
 
-// TODO: Add more flex types on IDs if needed
-// for future potential provider issues.
-
 // ServerInfo describes the state of the Xtream-Codes server.
 type ServerInfo struct {
-	HTTPSPort    FlexInt   `json:"https_port"`
-	Port         FlexInt   `json:"port"`
-	Process      bool      `json:"process"`
-	RTMPPort     FlexInt   `json:"rtmp_port"`
-	Protocol     string    `json:"server_protocol"`
-	TimeNow      string    `json:"time_now"`
-	TimestampNow Timestamp `json:"timestamp_now,string"`
-	Timezone     string    `json:"timezone"`
-	URL          string    `json:"url"`
+	HTTPSPort    FlexInt `json:"https_port"`
+	Port         FlexInt `json:"port"`
+	Process      bool    `json:"process"`
+	RTMPPort     FlexInt `json:"rtmp_port"`
+	Protocol     string  `json:"server_protocol"`
+	TimeNow      string  `json:"time_now"`
+	TimestampNow FlexNum `json:"timestamp_now"`
+	Timezone     string  `json:"timezone"`
+	URL          string  `json:"url"`
 }
 
 // UserInfo is the current state of the user as it relates to the Xtream-Codes server.
@@ -21,9 +18,9 @@ type UserInfo struct {
 	ActiveConnections    FlexInt            `json:"active_cons"`
 	AllowedOutputFormats []string           `json:"allowed_output_formats"`
 	Auth                 ConvertibleBoolean `json:"auth"`
-	CreatedAt            Timestamp          `json:"created_at"`
+	CreatedAt            FlexInt            `json:"created_at"`
 	ExpDate              *Timestamp         `json:"exp_date"`
-	IsTrial              ConvertibleBoolean `json:"is_trial,string"`
+	IsTrial              ConvertibleBoolean `json:"is_trial"`
 	MaxConnections       FlexInt            `json:"max_connections"`
 	Message              string             `json:"message"`
 	Password             string             `json:"password"`
@@ -41,35 +38,34 @@ type AuthenticationResponse struct {
 type Category struct {
 	ID     FlexInt `json:"category_id"`
 	Name   string  `json:"category_name"`
-	Parent FlexInt `json:"parent_id"`
+	Parent FlexNum `json:"parent_id"`
 
-	// Set by us, not Xtream.
 	Type string `json:"-"`
 }
 
 // Stream is a streamble video source.
 type Stream struct {
-	Added              *Timestamp `json:"added"`
-	CategoryID         FlexInt    `json:"category_id"`
-	CategoryName       string     `json:"category_name"`
-	ContainerExtension string     `json:"container_extension"`
-	CustomSid          string     `json:"custom_sid"`
-	DirectSource       string     `json:"direct_source,omitempty"`
-	EPGChannelID       string     `json:"epg_channel_id"`
-	Icon               string     `json:"stream_icon"`
-	ID                 FlexInt    `json:"stream_id"`
-	Name               string     `json:"name"`
-	Number             FlexInt    `json:"num"`
-	Rating             FlexFloat  `json:"rating"`
-	Rating5based       FlexFloat  `json:"rating_5based"`
-	TVArchive          FlexInt    `json:"tv_archive"`
-	TVArchiveDuration  *FlexInt   `json:"tv_archive_duration"`
-	Type               string     `json:"stream_type"`
+	Added              *Timestamp       `json:"added"`
+	CategoryID         *FlexInt         `json:"category_id"`
+	CategoryName       string           `json:"category_name,omitempty"`
+	ContainerExtension string           `json:"container_extension,omitempty"`
+	CustomSid          *string          `json:"custom_sid"`
+	DirectSource       string           `json:"direct_source"`
+	EPGChannelID       *string          `json:"epg_channel_id"`
+	Icon               string           `json:"stream_icon"`
+	ID                 FlexNum          `json:"stream_id"`
+	Name               string           `json:"name"`
+	Number             FlexNum          `json:"num"`
+	Rating             *PreservedString `json:"rating,omitempty"`
+	Rating5based       *FlexFloat       `json:"rating_5based,omitempty"`
+	TVArchive          *FlexNum         `json:"tv_archive,omitempty"`
+	TVArchiveDuration  *PreservedInt    `json:"tv_archive_duration,omitempty"`
+	Type               string           `json:"stream_type"`
 }
 
 // SeriesInfo contains information about a TV series.
 type SeriesInfo struct {
-	BackdropPath   *JSONStringSlice `json:"backdrop_path,omitempty"`
+	BackdropPath   *JSONStringSlice `json:"backdrop_path"`
 	Cast           string           `json:"cast"`
 	CategoryID     *FlexInt         `json:"category_id"`
 	Cover          string           `json:"cover"`
@@ -78,13 +74,13 @@ type SeriesInfo struct {
 	Genre          string           `json:"genre"`
 	LastModified   *Timestamp       `json:"last_modified,omitempty"`
 	Name           string           `json:"name"`
-	Num            FlexInt          `json:"num"`
+	Num            FlexNum          `json:"num"`
 	Plot           string           `json:"plot"`
 	Rating         FlexInt          `json:"rating"`
 	Rating5        FlexFloat        `json:"rating_5based"`
 	ReleaseDate    string           `json:"releaseDate"`
-	SeriesID       FlexInt          `json:"series_id"`
-	StreamType     string           `json:"stream_type"`
+	SeriesID       FlexNum          `json:"series_id"`
+	StreamType     *string          `json:"stream_type"`
 	YoutubeTrailer string           `json:"youtube_trailer"`
 }
 
@@ -114,14 +110,14 @@ type SeriesEpisode struct {
 type Series struct {
 	Episodes map[string][]SeriesEpisode `json:"episodes"`
 	Info     SeriesInfo                 `json:"info"`
-	Seasons  []interface{}              `json:"seasons"`
+	Seasons  []interface{}              `json:"seasons,omitempty"`
 }
 
 // VideoOnDemandInfo contains information about a video on demand stream.
 type VideoOnDemandInfo struct {
 	Info struct {
 		Audio          FFMPEGStreamInfo `json:"audio"`
-		BackdropPath   []string         `json:"backdrop_path"`
+		BackdropPath   *JSONStringSlice `json:"backdrop_path"`
 		Bitrate        FlexInt          `json:"bitrate"`
 		Cast           string           `json:"cast"`
 		Director       string           `json:"director"`
@@ -137,13 +133,13 @@ type VideoOnDemandInfo struct {
 		YoutubeTrailer string           `json:"youtube_trailer"`
 	} `json:"info"`
 	MovieData struct {
-		Added              Timestamp `json:"added"`
-		CategoryID         FlexInt   `json:"category_id"`
-		ContainerExtension string    `json:"container_extension"`
-		CustomSid          string    `json:"custom_sid"`
-		DirectSource       string    `json:"direct_source"`
-		Name               string    `json:"name"`
-		StreamID           FlexInt   `json:"stream_id"`
+		Added              FlexInt `json:"added"`
+		CategoryID         FlexInt `json:"category_id"`
+		ContainerExtension string  `json:"container_extension"`
+		CustomSid          string  `json:"custom_sid"`
+		DirectSource       string  `json:"direct_source"`
+		Name               string  `json:"name"`
+		StreamID           FlexNum `json:"stream_id"`
 	} `json:"movie_data"`
 }
 
@@ -162,7 +158,7 @@ type EPGInfo struct {
 	Lang           string             `json:"lang"`
 	NowPlaying     ConvertibleBoolean `json:"now_playing"`
 	Start          string             `json:"start"`
-	StartTimestamp Timestamp          `json:"start_timestamp"`
-	StopTimestamp  Timestamp          `json:"stop_timestamp"`
+	StartTimestamp FlexInt            `json:"start_timestamp"`
+	StopTimestamp  FlexInt            `json:"stop_timestamp"`
 	Title          Base64Value        `json:"title"`
 }

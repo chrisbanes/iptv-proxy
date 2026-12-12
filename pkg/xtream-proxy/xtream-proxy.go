@@ -24,10 +24,13 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
-	"github.com/chrisbanes/iptv-proxy/pkg/config"
 	xtream "github.com/chrisbanes/go.xtream-codes"
+	"github.com/chrisbanes/iptv-proxy/pkg/config"
 )
+
+const authTimeout = 30 * time.Second
 
 const (
 	getLiveCategories   = "get_live_categories"
@@ -49,10 +52,16 @@ type Client struct {
 
 // New new xtream client
 func New(user, password, baseURL, userAgent string) (*Client, error) {
-	cli, err := xtream.NewClientWithUserAgent(context.Background(), user, password, baseURL, userAgent)
+	// The library has no overall HTTP timeout, and callers authenticate while holding a lock.
+	ctx, cancel := context.WithTimeout(context.Background(), authTimeout)
+	defer cancel()
+
+	cli, err := xtream.NewClientWithUserAgent(ctx, user, password, baseURL, userAgent)
 	if err != nil {
 		return nil, err
 	}
+	// The client keeps its context for later requests, which must outlive authentication.
+	cli.Context = context.Background()
 
 	return &Client{cli}, nil
 }
