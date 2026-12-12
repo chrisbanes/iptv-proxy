@@ -90,6 +90,11 @@ func (f *FlexInt) UnmarshalJSON(data []byte) error {
 	var v int64
 
 	data = bytes.Trim(data, `" `)
+	// Providers send "" (and null) for unset ints; read them as 0.
+	if len(data) == 0 || string(data) == "null" {
+		*f = 0
+		return nil
+	}
 
 	err := json.Unmarshal(data, &v)
 	*f = FlexInt(v)
