@@ -1,7 +1,6 @@
 package xtreamcodes
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -9,29 +8,28 @@ import (
 	"time"
 )
 
-// Timestamp is a helper struct to convert unix timestamp ints and strings to time.Time.
+// Timestamp converts between Unix timestamp strings/ints and time.Time.
 type Timestamp struct {
 	time.Time
 	quoted bool
 }
 
-// MarshalJSON returns the Unix timestamp as a string.
 func (t Timestamp) MarshalJSON() ([]byte, error) {
+	if t.quoted && t.Time.IsZero() {
+		return []byte(`""`), nil // read from ""
+	}
 	if t.quoted {
 		return []byte(`"` + strconv.FormatInt(t.Time.Unix(), 10) + `"`), nil
 	}
 	return []byte(strconv.FormatInt(t.Time.Unix(), 10)), nil
 }
 
-// UnmarshalJSON converts the int or string to a Unix timestamp.
 func (t *Timestamp) UnmarshalJSON(b []byte) error {
-	// Timestamps are sometimes quoted, sometimes not, lets just always remove quotes just in case...
 	t.quoted = strings.Contains(string(b), `"`)
-	withoutQuotes := strings.Replace(string(b), `"`, "", -1)
+	withoutQuotes := strings.ReplaceAll(string(b), `"`, "")
 	if len(withoutQuotes) == 0 {
 		return nil
 	}
-
 	ts, err := strconv.Atoi(withoutQuotes)
 	if err != nil {
 		return err
@@ -40,34 +38,29 @@ func (t *Timestamp) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// ConvertibleBoolean is a helper type to allow JSON documents using 0/1 or "true" and "false" be converted to bool.
+// ConvertibleBoolean allows JSON documents using 0/1 or "true"/"false" as booleans.
 type ConvertibleBoolean struct {
 	bool
 	quoted bool
 }
 
-// MarshalJSON returns a 0 or 1 depending on bool state.
 func (bit ConvertibleBoolean) MarshalJSON() ([]byte, error) {
 	var bitSetVar int8
 	if bit.bool {
 		bitSetVar = 1
 	}
-
 	if bit.quoted {
 		return json.Marshal(fmt.Sprint(bitSetVar))
 	}
-
 	return json.Marshal(bitSetVar)
 }
 
-// UnmarshalJSON converts a 0, 1, true or false into a bool
 func (bit *ConvertibleBoolean) UnmarshalJSON(data []byte) error {
 	bit.quoted = strings.Contains(string(data), `"`)
-	// Bools as ints are sometimes quoted, sometimes not, lets just always remove quotes just in case...
-	asString := strings.Replace(string(data), `"`, "", -1)
+	asString := strings.ReplaceAll(string(data), `"`, "")
 	if asString == "1" || asString == "true" {
 		bit.bool = true
-	} else if asString == "0" || asString == "false" {
+	} else if asString == "0" || asString == "false" || asString == "" || asString == "null" {
 		bit.bool = false
 	} else {
 		return fmt.Errorf("Boolean unmarshal error: invalid input %s", asString)
@@ -75,65 +68,110 @@ func (bit *ConvertibleBoolean) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// FlexInt is a int64 which unmarshals from JSON
-// as either unquoted or quoted (with any amount
-// of internal leading/trailing whitespace).
-// Originally found at https://bit.ly/2NkJ0SK and
-// https://play.golang.org/p/KNPxDL1yqL
+// FlexInt unmarshals from both quoted and unquoted JSON integers.
+// Marshals as a quoted string ("123").
 type FlexInt int64
 
-func (f FlexInt) MarshalJSON() ([]byte, error) {
-	return json.Marshal(int64(f))
+func (fi FlexInt) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(strconv.FormatInt(int64(fi), 10))), nil
 }
 
-func (f *FlexInt) UnmarshalJSON(data []byte) error {
-	var v int64
-
-	data = bytes.Trim(data, `" `)
-	// Providers send "" (and null) for unset ints; read them as 0.
-	if len(data) == 0 || string(data) == "null" {
-		*f = 0
+func (fi *FlexInt) UnmarshalJSON(data []byte) error {
+	asStr := strings.Trim(string(data), `"`)
+	if asStr == "" || asStr == "null" {
+		*fi = 0
 		return nil
 	}
-
-	err := json.Unmarshal(data, &v)
-	*f = FlexInt(v)
-	return err
-}
-
-type FlexFloat float64
-
-func (ff *FlexFloat) UnmarshalJSON(b []byte) error {
-	if b[0] != '"' {
-		return json.Unmarshal(b, (*float64)(ff))
-	}
-
-	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
+	v, err := strconv.ParseInt(asStr, 10, 64)
+	if err != nil {
 		return err
 	}
-
-	if len(s) == 0 {
-		s = "0"
-	}
-
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		f = 0
-	}
-	*ff = FlexFloat(f)
+	*fi = FlexInt(v)
 	return nil
 }
 
-// JSONStringSlice is a struct containing a slice of strings.
-// It is needed for cases in which we may get an array or may get
-// a single string in a JSON response.
+// FlexNum unmarshals from both quoted and unquoted JSON integers.
+// Marshals as a raw number (123).
+type FlexNum int64
+
+func (fn FlexNum) MarshalJSON() ([]byte, error) {
+	return json.Marshal(int64(fn))
+}
+
+func (fn *FlexNum) UnmarshalJSON(data []byte) error {
+	return (*FlexInt)(fn).UnmarshalJSON(data)
+}
+
+// FlexFloat unmarshals from both quoted strings and raw numbers.
+// Marshals as a raw number (3.14).
+type FlexFloat float64
+
+func (ff FlexFloat) MarshalJSON() ([]byte, error) {
+	return json.Marshal(float64(ff))
+}
+
+func (ff *FlexFloat) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || string(data) == "null" {
+		*ff = 0
+		return nil
+	}
+	if data[0] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		if s == "" {
+			*ff = 0
+			return nil
+		}
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			*ff = 0
+			return nil
+		}
+		*ff = FlexFloat(f)
+		return nil
+	}
+	var v float64
+	if err := json.Unmarshal(data, &v); err != nil {
+		*ff = 0
+		return nil
+	}
+	*ff = FlexFloat(v)
+	return nil
+}
+
+// PreservedInt unmarshals from quoted or unquoted JSON integers and marshals
+// back in the form it was read. XC panels send tv_archive_duration as 0 when
+// archiving is off but as "3" when it is on, and consumers re-serve it as sent.
+type PreservedInt struct {
+	Value  int64
+	quoted bool
+}
+
+func (p PreservedInt) MarshalJSON() ([]byte, error) {
+	s := strconv.FormatInt(p.Value, 10)
+	if p.quoted {
+		s = strconv.Quote(s)
+	}
+	return []byte(s), nil
+}
+
+func (p *PreservedInt) UnmarshalJSON(data []byte) error {
+	var n FlexNum
+	if err := n.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	p.Value, p.quoted = int64(n), len(data) > 0 && data[0] == '"'
+	return nil
+}
+
+// JSONStringSlice handles fields that can be a single string or a string array.
 type JSONStringSlice struct {
 	Slice        []string `json:"-"`
 	SingleString bool     `json:"-"`
 }
 
-// MarshalJSON returns b as the JSON encoding of b.
 func (b JSONStringSlice) MarshalJSON() ([]byte, error) {
 	if !b.SingleString {
 		return json.Marshal(b.Slice)
@@ -141,13 +179,14 @@ func (b JSONStringSlice) MarshalJSON() ([]byte, error) {
 	return json.Marshal(b.Slice[0])
 }
 
-// UnmarshalJSON sets *b to a copy of data.
 func (b *JSONStringSlice) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || string(data) == "null" {
+		return nil
+	}
 	if data[0] == '"' {
 		data = append([]byte(`[`), data...)
 		data = append(data, []byte(`]`)...)
 		b.SingleString = true
 	}
-
 	return json.Unmarshal(data, &b.Slice)
 }

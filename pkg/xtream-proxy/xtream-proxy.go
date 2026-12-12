@@ -25,8 +25,8 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/chrisbanes/iptv-proxy/pkg/config"
 	xtream "github.com/chrisbanes/go.xtream-codes"
+	"github.com/chrisbanes/iptv-proxy/pkg/config"
 )
 
 const (

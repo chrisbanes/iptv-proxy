@@ -2,26 +2,31 @@
 package xtreamcodes
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 )
 
 var defaultUserAgent = "curl/8.7.1"
 
+// No overall Timeout: XMLTV and large stream lists can take minutes to download.
+// Dial and ResponseHeaderTimeout catch unreachable or silent servers; callers bound the total via the context.
 var defaultHTTPClient = &http.Client{
-	Timeout: 30 * time.Second,
 	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:     false,
 		MaxIdleConns:          10,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:  10 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 	},
 }
@@ -48,39 +53,51 @@ type XtreamClient struct {
 	HTTP    *http.Client
 	Context context.Context
 
-	// We store an internal map of Streams for use with GetStreamURL
-	streams map[int]Stream
+	// Stream ID -> stream_type, filled by GetStreams for use with GetStreamURL.
+	streamsMu   sync.Mutex
+	streamTypes map[int]string
 }
 
 // NewClient returns an initialized XtreamClient with the given values.
 func NewClient(username, password, baseURL string) (*XtreamClient, error) {
+	return newClient(context.Background(), username, password, baseURL, defaultUserAgent)
+}
 
-	_, parseURLErr := url.Parse(baseURL)
-	if parseURLErr != nil {
-		return nil, fmt.Errorf("error parsing url: %s", parseURLErr.Error())
+// NewClientWithContext returns an initialized XtreamClient with the given values.
+func NewClientWithContext(ctx context.Context, username, password, baseURL string) (*XtreamClient, error) {
+	return newClient(ctx, username, password, baseURL, defaultUserAgent)
+}
+
+// NewClientWithUserAgent returns an initialized XtreamClient with the given values.
+func NewClientWithUserAgent(ctx context.Context, username, password, baseURL, userAgent string) (*XtreamClient, error) {
+	return newClient(ctx, username, password, baseURL, userAgent)
+}
+
+func newClient(ctx context.Context, username, password, baseURL, userAgent string) (*XtreamClient, error) {
+	if _, err := url.Parse(baseURL); err != nil {
+		return nil, fmt.Errorf("error parsing url: %w", err)
 	}
 
 	client := &XtreamClient{
 		Username:  username,
 		Password:  password,
 		BaseURL:   baseURL,
-		UserAgent: defaultUserAgent,
+		UserAgent: userAgent,
 
 		HTTP:    defaultHTTPClient,
-		Context: context.Background(),
+		Context: ctx,
 
-		streams: make(map[int]Stream),
+		streamTypes: make(map[int]string),
 	}
 
-	authData, authErr := client.sendRequest("", nil)
-	if authErr != nil {
-		return nil, fmt.Errorf("error sending authentication request: %w", authErr)
+	authData, err := client.sendRequest("", nil)
+	if err != nil {
+		return nil, fmt.Errorf("error sending authentication request: %w", err)
 	}
 
 	a := &AuthenticationResponse{}
-
-	if jsonErr := json.Unmarshal(authData, &a); jsonErr != nil {
-		return nil, fmt.Errorf("error unmarshaling json: %s", jsonErr.Error())
+	if err := json.Unmarshal(authData, a); err != nil {
+		return nil, fmt.Errorf("error unmarshaling json: %w", err)
 	}
 
 	client.ServerInfo = a.ServerInfo
@@ -89,58 +106,31 @@ func NewClient(username, password, baseURL string) (*XtreamClient, error) {
 	return client, nil
 }
 
-// NewClientWithContext returns an initialized XtreamClient with the given values.
-func NewClientWithContext(ctx context.Context, username, password, baseURL string) (*XtreamClient, error) {
-	c, err := NewClient(username, password, baseURL)
-	if err != nil {
-		return nil, err
-	}
-	c.Context = ctx
-
-	return c, nil
-}
-
-// NewClientWithUserAgent returns an initialized XtreamClient with the given values.
-func NewClientWithUserAgent(ctx context.Context, username, password, baseURL, userAgent string) (*XtreamClient, error) {
-	c, err := NewClient(username, password, baseURL)
-	if err != nil {
-		return nil, err
-	}
-	c.UserAgent = userAgent
-	c.Context = ctx
-
-	return c, nil
-}
-
 // GetStreamURL will return a stream URL string for the given streamID and wantedFormat.
+// The stream must have been returned by an earlier GetStreams call on this client.
+//
+// Live:   http(s)://domain:port/live/username/password/streamID.ext (ext from allowed_output_formats)
+// VOD:    http(s)://domain:port/movie/username/password/streamID.ext (ext from container_extension)
+// Series: http(s)://domain:port/series/username/password/streamID.ext (ext from container_extension)
 func (c *XtreamClient) GetStreamURL(streamID int, wantedFormat string) (string, error) {
-
-	// For Live Streams the main format is
-	// http(s)://domain:port/live/username/password/streamID.ext ( In allowed_output_formats element you have the available ext )
-	// For VOD Streams the format is:
-	// http(s)://domain:port/movie/username/password/streamID.ext ( In target_container element you have the available ext )
-	// For Series Streams the format is
-	// http(s)://domain:port/series/username/password/streamID.ext ( In target_container element you have the available ext )
-
-	validFormat := false
-
-	for _, allowedFormat := range c.UserInfo.AllowedOutputFormats {
-		if wantedFormat == allowedFormat {
-			validFormat = true
-		}
-	}
-
-	if !validFormat {
-		return "", fmt.Errorf("%s is not an allowed output format", wantedFormat)
-	}
-
-	if _, ok := c.streams[streamID]; !ok {
+	c.streamsMu.Lock()
+	streamType, ok := c.streamTypes[streamID]
+	c.streamsMu.Unlock()
+	if !ok {
 		return "", fmt.Errorf("%d is not a valid stream id", streamID)
 	}
 
-	stream := c.streams[streamID]
+	path := "live" // also covers created_live and radio_streams
+	switch streamType {
+	case "movie", "series":
+		path = streamType
+	default:
+		if !slices.Contains(c.UserInfo.AllowedOutputFormats, wantedFormat) {
+			return "", fmt.Errorf("%s is not an allowed output format", wantedFormat)
+		}
+	}
 
-	return fmt.Sprintf("%s/%s/%s/%s/%d.%s", c.BaseURL, stream.Type, c.Username, c.Password, stream.ID, wantedFormat), nil
+	return fmt.Sprintf("%s/%s/%s/%s/%d.%s", c.BaseURL, path, url.PathEscape(c.Username), url.PathEscape(c.Password), streamID, wantedFormat), nil
 }
 
 // GetLiveCategories will return a slice of categories for live streams.
@@ -161,20 +151,16 @@ func (c *XtreamClient) GetSeriesCategories() ([]Category, error) {
 // GetCategories is a helper function used by GetLiveCategories, GetVideoOnDemandCategories and
 // GetSeriesCategories to reduce duplicate code.
 func (c *XtreamClient) GetCategories(catType string) ([]Category, error) {
-	catData, catErr := c.sendRequest(fmt.Sprintf("get_%s_categories", catType), nil)
-	if catErr != nil {
-		return nil, catErr
-	}
-
 	cats := make([]Category, 0)
-
-	jsonErr := json.Unmarshal(catData, &cats)
+	if err := c.getJSON(fmt.Sprintf("get_%s_categories", catType), nil, &cats); err != nil {
+		return nil, err
+	}
 
 	for idx := range cats {
 		cats[idx].Type = catType
 	}
 
-	return cats, jsonErr
+	return cats, nil
 }
 
 // GetLiveStreams will return a slice of live streams.
@@ -192,31 +178,21 @@ func (c *XtreamClient) GetVideoOnDemandStreams(categoryID string) ([]Stream, err
 // GetStreams is a helper function used by GetLiveStreams and GetVideoOnDemandStreams
 // to reduce duplicate code.
 func (c *XtreamClient) GetStreams(streamAction, categoryID string) ([]Stream, error) {
-	var params url.Values
-	if categoryID != "" {
-		params = url.Values{}
-		params.Add("category_id", categoryID)
-	}
-
 	// For whatever reason, unlike live and vod, series streams action doesn't have "_streams".
 	if streamAction != "series" {
 		streamAction = fmt.Sprintf("%s_streams", streamAction)
 	}
 
-	streamData, streamErr := c.sendRequest(fmt.Sprintf("get_%s", streamAction), params)
-	if streamErr != nil {
-		return nil, streamErr
-	}
-
 	streams := make([]Stream, 0)
-
-	if jsonErr := json.Unmarshal(streamData, &streams); jsonErr != nil {
-		return nil, jsonErr
+	if err := c.getJSON("get_"+streamAction, categoryParams(categoryID), &streams); err != nil {
+		return nil, err
 	}
 
+	c.streamsMu.Lock()
 	for _, stream := range streams {
-		c.streams[int(stream.ID)] = stream
+		c.streamTypes[int(stream.ID)] = stream.Type
 	}
+	c.streamsMu.Unlock()
 
 	return streams, nil
 }
@@ -224,23 +200,10 @@ func (c *XtreamClient) GetStreams(streamAction, categoryID string) ([]Stream, er
 // GetSeries will return a slice of all available Series.
 // You can also optionally provide a categoryID to limit the output to members of that category.
 func (c *XtreamClient) GetSeries(categoryID string) ([]SeriesInfo, error) {
-	var params url.Values
-	if categoryID != "" {
-		params = url.Values{}
-		params.Add("category_id", categoryID)
-	}
-
-	seriesData, seriesErr := c.sendRequest("get_series", params)
-	if seriesErr != nil {
-		return nil, seriesErr
-	}
-
 	seriesInfos := make([]SeriesInfo, 0)
-
-	if jsonErr := json.Unmarshal(seriesData, &seriesInfos); jsonErr != nil {
-		return nil, jsonErr
+	if err := c.getJSON("get_series", categoryParams(categoryID), &seriesInfos); err != nil {
+		return nil, err
 	}
-
 	return seriesInfos, nil
 }
 
@@ -250,16 +213,11 @@ func (c *XtreamClient) GetSeriesInfo(seriesID string) (*Series, error) {
 		return nil, fmt.Errorf("series ID can not be empty")
 	}
 
-	seriesData, seriesErr := c.sendRequest("get_series_info", url.Values{"series_id": []string{seriesID}})
-	if seriesErr != nil {
-		return nil, seriesErr
-	}
-
 	seriesInfo := &Series{}
-
-	jsonErr := json.Unmarshal(seriesData, &seriesInfo)
-
-	return seriesInfo, jsonErr
+	if err := c.getJSON("get_series_info", url.Values{"series_id": {seriesID}}, seriesInfo); err != nil {
+		return nil, err
+	}
+	return seriesInfo, nil
 }
 
 // GetVideoOnDemandInfo will return VOD info for the given vodID.
@@ -268,16 +226,11 @@ func (c *XtreamClient) GetVideoOnDemandInfo(vodID string) (*VideoOnDemandInfo, e
 		return nil, fmt.Errorf("vod ID can not be empty")
 	}
 
-	vodData, vodErr := c.sendRequest("get_vod_info", url.Values{"vod_id": []string{vodID}})
-	if vodErr != nil {
-		return nil, vodErr
-	}
-
 	vodInfo := &VideoOnDemandInfo{}
-
-	jsonErr := json.Unmarshal(vodData, &vodInfo)
-
-	return vodInfo, jsonErr
+	if err := c.getJSON("get_vod_info", url.Values{"vod_id": {vodID}}, vodInfo); err != nil {
+		return nil, err
+	}
+	return vodInfo, nil
 }
 
 // GetShortEPG returns a short version of the EPG for the given streamID. If no limit is provided, the next 4 items in the EPG will be returned.
@@ -292,12 +245,7 @@ func (c *XtreamClient) GetEPG(streamID string) ([]EPGInfo, error) {
 
 // GetXMLTV will return a slice of bytes for the XMLTV EPG file available from the provider.
 func (c *XtreamClient) GetXMLTV() ([]byte, error) {
-	xmlTVData, xmlTVErr := c.sendRequest("xmltv.php", nil)
-	if xmlTVErr != nil {
-		return nil, xmlTVErr
-	}
-
-	return xmlTVData, xmlTVErr
+	return c.sendRequest("xmltv.php", nil)
 }
 
 func (c *XtreamClient) getEPG(action, streamID string, limit int) ([]EPGInfo, error) {
@@ -305,62 +253,75 @@ func (c *XtreamClient) getEPG(action, streamID string, limit int) ([]EPGInfo, er
 		return nil, fmt.Errorf("stream ID can not be empty")
 	}
 
-	params := url.Values{"stream_id": []string{streamID}}
+	params := url.Values{"stream_id": {streamID}}
 	if limit > 0 {
 		params.Add("limit", strconv.Itoa(limit))
 	}
 
-	epgData, epgErr := c.sendRequest(action, params)
-	if epgErr != nil {
-		return nil, epgErr
+	var epg epgContainer
+	if err := c.getJSON(action, params, &epg); err != nil {
+		return nil, err
 	}
+	return epg.EPGListings, nil
+}
 
-	epgContainer := &epgContainer{}
+func categoryParams(categoryID string) url.Values {
+	if categoryID == "" {
+		return nil
+	}
+	return url.Values{"category_id": {categoryID}}
+}
 
-	jsonErr := json.Unmarshal(epgData, &epgContainer)
-
-	return epgContainer.EPGListings, jsonErr
+func (c *XtreamClient) getJSON(action string, parameters url.Values, v any) error {
+	data, err := c.sendRequest(action, parameters)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, v)
 }
 
 func (c *XtreamClient) sendRequest(action string, parameters url.Values) ([]byte, error) {
 	file := "player_api.php"
 	if action == "xmltv.php" {
-		file = action
+		file, action = action, ""
 	}
-	url := fmt.Sprintf("%s/%s?username=%s&password=%s", c.BaseURL, file, c.Username, c.Password)
+
+	query := url.Values{"username": {c.Username}, "password": {c.Password}}
 	if action != "" {
-		url = fmt.Sprintf("%s&action=%s", url, action)
+		query.Set("action", action)
 	}
-	if parameters != nil {
-		url = fmt.Sprintf("%s&%s", url, parameters.Encode())
-	}
-
-	request, httpErr := http.NewRequest("GET", url, nil)
-	if httpErr != nil {
-		return nil, httpErr
+	for k, v := range parameters {
+		query[k] = v
 	}
 
+	request, err := http.NewRequestWithContext(c.Context, http.MethodGet, fmt.Sprintf("%s/%s?%s", c.BaseURL, file, query.Encode()), nil)
+	if err != nil {
+		return nil, fmt.Errorf("cannot build request: %w", stripURL(err))
+	}
 	request.Header.Set("User-Agent", c.UserAgent)
 
-	request = request.WithContext(c.Context)
-
-	response, httpErr := c.HTTP.Do(request)
-	if httpErr != nil {
-		return nil, fmt.Errorf("cannot reach server. %v", httpErr)
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach server: %w", stripURL(err))
 	}
+	defer response.Body.Close()
 
 	if response.StatusCode > 399 {
 		return nil, &StatusCodeError{StatusCode: response.StatusCode}
 	}
 
-	buf := &bytes.Buffer{}
-	if _, copyErr := io.Copy(buf, response.Body); copyErr != nil {
-		return nil, copyErr
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read response: %w", err)
 	}
+	return body, nil
+}
 
-	if closeErr := response.Body.Close(); closeErr != nil {
-		return nil, fmt.Errorf("cannot read response. %v", closeErr)
+// stripURL drops the request URL, which contains the password, from a *url.Error.
+func stripURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
 	}
-
-	return buf.Bytes(), nil
+	return err
 }

@@ -4,23 +4,29 @@ on:
   pull_request:
   push:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v2
-    - name: Run golangci-lint
-      uses: golangci/golangci-lint-action@v2
-      with:
-        version: latest
-    - name: Run tests and attempt building
-      run: |
-        export PATH=$(go env GOPATH)/bin:$PATH
-        go test -mod vendor -v -race ./...
-        go build -mod vendor
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16
+      - name: Run tests
+        run: go test -v -race ./...
+      - name: Build
+        run: go build ./...
+
   docker-build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v2
-    - name: Build the Docker image
-      run: docker build . --file Dockerfile --tag iptv-proxy:ci-build
+      - uses: actions/checkout@v7
+      - name: Build the Docker image
+        run: docker build . --file Dockerfile --tag iptv-proxy:ci-build
