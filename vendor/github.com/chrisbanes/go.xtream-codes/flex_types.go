@@ -1,6 +1,7 @@
 package xtreamcodes
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -77,7 +78,7 @@ func (fi FlexInt) MarshalJSON() ([]byte, error) {
 }
 
 func (fi *FlexInt) UnmarshalJSON(data []byte) error {
-	asStr := strings.Trim(string(data), `"`)
+	asStr := strings.Trim(string(data), `" `) // providers pad some quoted ints with spaces
 	if asStr == "" || asStr == "null" {
 		*fi = 0
 		return nil
@@ -214,4 +215,28 @@ func (b *JSONStringSlice) UnmarshalJSON(data []byte) error {
 		b.SingleString = true
 	}
 	return json.Unmarshal(data, &b.Slice)
+}
+
+// Base64Value is base64 bytes that unmarshal from padded or unpadded, standard
+// or URL-safe base64. Panels differ, and EPG titles arrive in all of these forms.
+// Marshals as padded standard base64, like a plain []byte.
+type Base64Value []byte
+
+func (b Base64Value) MarshalJSON() ([]byte, error) {
+	return json.Marshal([]byte(b))
+}
+
+func (b *Base64Value) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*b = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	s = strings.TrimRight(strings.NewReplacer("\r", "", "\n", "", "-", "+", "_", "/").Replace(s), "=")
+	out, err := base64.RawStdEncoding.DecodeString(s)
+	*b = out
+	return err
 }

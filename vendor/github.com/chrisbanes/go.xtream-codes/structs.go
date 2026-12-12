@@ -150,7 +150,7 @@ type epgContainer struct {
 // EPGInfo describes electronic programming guide information of a stream.
 type EPGInfo struct {
 	ChannelID      string             `json:"channel_id"`
-	Description    []byte             `json:"description"` // standard base64 on the wire
+	Description    Base64Value        `json:"description"`
 	End            string             `json:"end"`
 	EPGID          FlexInt            `json:"epg_id"`
 	HasArchive     ConvertibleBoolean `json:"has_archive"`
@@ -160,5 +160,5 @@ type EPGInfo struct {
 	Start          string             `json:"start"`
 	StartTimestamp FlexInt            `json:"start_timestamp"`
 	StopTimestamp  FlexInt            `json:"stop_timestamp"`
-	Title          []byte             `json:"title"`
+	Title          Base64Value        `json:"title"`
 }
